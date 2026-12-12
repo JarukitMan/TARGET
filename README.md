@@ -53,3 +53,85 @@ After installing all the dependencies correctly, run `uv tool install .`.
 
 ## NOTES
 This project uses a vendored version of Stefan Urban's OpenDRIVE parser. It is inside the src/target/opendriveparser directory.
+
+## Prepare OpenVLA 
+clone from https://github.com/openvla/openvla
+Prepare for environment openvla
+conda create -n openvla python=3.10 -y
+conda activate openvla
+conda install pytorch torchvision torchaudio pytorch-cuda=12.4 -c pytorch -c nvidia -y
+- PyTorch 2.2.0
+- torchvision 0.17.0
+- transformers 4.40.1
+- tokenizers 0.19.1
+- timm 0.9.10
+- flash-attn 2.5.5
+- py_trees 
+- numpy 1.26.4
+- networkx 2.8.8
+- shapely 2.0.7
+- psutil 7.2.2
+- xmlschema 1.0.18
+- ephem 4.2.1
+- tabulate 0.10.0
+- cv2 4.7.0
+- matplotlib 3.10.9
+- six 1.17.0
+- antlr4 
+- graphviz 0.21
+- simple_watchdog_timer
+
+## Collect data (CARLA required)
+Start the CARLA server, then run:
+- python collect_data.py
+The script records camera images together with the control values `[throttle, steer, brake]` and saves them to `data.json`.
+
+## Convert the dataset (CARLA not required)
+The CARLA server does not need to be running for this step.
+- python convert_carla_to_rlds.py
+This converts `data.json` and the recorded images into the RLDS format used by OpenVLA.
+
+## Register the dataset in `configs.py`
+Add the dataset structure to `OXE_DATASET_CONFIGS` under the key `"carla_rlds_dataset"`
+(for example, as a `CARLA_RLDS_DATASET_CONFIG` entry).
+
+## Register the mixture in `mixtures.py`
+Add a `"carla_mixture"` entry so the data loader reads from `carla_rlds_dataset`
+with a sampling weight of `1.0`:
+python
+"carla_mixture": [
+    ("carla_rlds_dataset", 1.0),
+],
+
+## Run the training model
+Launch the LoRA fine-tuning script, as shown below. Note that we are using a single A100 GPU for fine-tuning the model.
+WANDB_MODE=offline PYTHONPATH="" PYTHONNOUSERSITE=1 \
+/$HOME/.conda/envs/openvla/bin/python -m torch.distributed.run \
+  --standalone --nnodes 1 --nproc-per-node 1 vla-scripts/finetune.py \
+  --vla_path "openvla/openvla-7b" \
+  --data_root_dir "./rlds_datasets" \
+  --dataset_name "carla_mixture" \
+  --run_root_dir "./runs" \
+  --adapter_tmp_dir "./adapter-tmp" \
+  --batch_size 4 \
+  --grad_accumulation_steps 4 \
+  --learning_rate 5e-4 \
+  --max_steps 25000 \
+  --lora_rank 32
+
+## Run the Openvla Agent with scenario_runner
+Start CARLA, then Scenario Runner in the same machine / job (they talk over `localhost:2000`):
+- terminal 1
+- ./CarlaUE4.sh -RenderOffScreen -nosound
+
+- terminal 2
+- conda activate openvla
+- unset PYTHONPATH http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+- export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1     # when the machine has no internet
+- cd scenario_runner
+- python scenario_runner.py \
+  --route srunner/data/routes_town10.xml --route-id 0 \
+  --reloadWorld --sync --timeout 120 \
+  --agent /path/to/openvla_agent.py \
+  --agentConfig /path/to/config.json
+
