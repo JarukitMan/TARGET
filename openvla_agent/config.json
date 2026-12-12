@@ -1,0 +1,7 @@
+{
+  "ckpt_path": "/home/porramin.sae/openvla/runs/openvla-7b+carla_rlds_dataset+b16+lr-0.0001+lora-r32+dropout-0.0--image_aug",
+  "vla_weight": 0.5,
+  "infer_every": 2,
+  "video_path": "/home/porramin.sae/TARGET-main/openvla_agent/openvla_carla_hd.mp4",
+  "sensor_is_rgb": false
+}
